@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鸟群交互 - 智能版</title>
+    <link rel="icon" href="data:,">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body { overflow: hidden; font-family: 'Helvetica Neue', Arial, sans-serif; background: #000; color: white; cursor: none; }
+        
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        
+        /* 状态信息 */
+        #info {
+            position: fixed; top: 30px; left: 30px; z-index: 10;
+            pointer-events: none; text-shadow: 0 0 5px rgba(0,0,0,0.5);
+        }
+        .mode-indicator {
+            display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+            margin-right: 8px; transition: background-color 0.3s;
+        }
+        
+        /* 自定义光标 */
+        #custom-cursor {
+            position: fixed; 
+            width: 20px; 
+            height: 20px; 
+            border-radius: 50%;
+            background-color: #4facff;
+            pointer-events: none; 
+            z-index: 1000; 
+            transform: translate(-50%, -50%);
+            transition: background-color 0.3s ease;
+            animation: breathe 2s ease-in-out infinite;
+            box-shadow: 0 0 10px rgba(79, 172, 255, 0.8),
+                        0 0 20px rgba(79, 172, 255, 0.6),
+                        0 0 30px rgba(79, 172, 255, 0.4);
+        }
+        
+        /* 呼吸发光动画 */
+        @keyframes breathe {
+            0%, 100% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 0.8;
+                box-shadow: 0 0 10px rgba(79, 172, 255, 0.8),
+                            0 0 20px rgba(79, 172, 255, 0.6),
+                            0 0 30px rgba(79, 172, 255, 0.4);
+            }
+            50% {
+                transform: translate(-50%, -50%) scale(1.3);
+                opacity: 1;
+                box-shadow: 0 0 15px rgba(79, 172, 255, 1),
+                            0 0 30px rgba(79, 172, 255, 0.8),
+                            0 0 45px rgba(79, 172, 255, 0.6);
+            }
+        }
+        
+        /* 驱散模式下的光标样式 */
+        #custom-cursor.disperse {
+            background-color: #ff6b6b;
+            animation: breathe-disperse 2s ease-in-out infinite;
+        }
+        
+        @keyframes breathe-disperse {
+            0%, 100% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 0.8;
+                box-shadow: 0 0 10px rgba(255, 107, 107, 0.8),
+                            0 0 20px rgba(255, 107, 107, 0.6),
+                            0 0 30px rgba(255, 107, 107, 0.4);
+            }
+            50% {
+                transform: translate(-50%, -50%) scale(1.3);
+                opacity: 1;
+                box-shadow: 0 0 15px rgba(255, 107, 107, 1),
+                            0 0 30px rgba(255, 107, 107, 0.8),
+                            0 0 45px rgba(255, 107, 107, 0.6);
+            }
+        }
+
+        /* 右侧控制面板 */
+        #controls {
+            position: absolute; top: 0; right: 0; height: 100%; width: 300px;
+            background: rgba(20, 20, 20, 0.85); border-left: 1px solid rgba(255,255,255,0.1);
+            z-index: 20; padding: 20px; overflow-y: auto;
+            backdrop-filter: blur(10px); transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+        }
+        #controls.hidden { 
+            transform: translateX(100%);
+            pointer-events: none;
+        }
+        
+        .control-group { margin-bottom: 25px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 15px; }
+        .control-label { 
+            font-size: 12px; font-weight: bold; color: #aaa; 
+            text-transform: uppercase; letter-spacing: 1px; margin-bottom: 15px; display: block;
+        }
+        
+        .slider-row { display: grid; grid-template-columns: 1fr 40px; gap: 10px; margin-bottom: 12px; align-items: center; }
+        .slider-name { font-size: 13px; color: #eee; }
+        .slider-val { font-family: monospace; font-size: 12px; color: #4facfe; text-align: right; }
+        
+        /* Checkbox 样式 */
+        .checkbox-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .checkbox-name { font-size: 13px; color: #eee; }
+        input[type=checkbox] { width: 16px; height: 16px; accent-color: #4facfe; cursor: pointer; }
+
+        input[type=range] {
+            width: 100%; -webkit-appearance: none; background: transparent; grid-column: 1 / -1; margin-top: 5px;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 14px; width: 14px; border-radius: 50%;
+            background: #4facfe; margin-top: -5px; cursor: pointer; border: 2px solid #fff;
+        }
+        
+        .btn {
+            background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+            color: white; padding: 8px; width: 100%; font-size: 12px; cursor: pointer;
+            margin-top: 5px; text-transform: uppercase; transition: all 0.2s;
+        }
+        .btn:hover { background: rgba(255,255,255,0.2); }
+
+        /* Loading */
+        #loading-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 9999; display: flex; justify-content: center; align-items: center;
+            color: white; letter-spacing: 2px; transition: opacity 2.5s ease-out;
+            font-family: 'Hiragino Mincho ProN', 'Hiragino Mincho Pro', serif;
+            font-size: 40px;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading-screen">In the Zone</div>
+    
+    <div id="canvas-container"></div>
+    <div id="custom-cursor"></div>
+    
+    <div id="info">
+        <p>
+            <span class="mode-indicator" id="mode-indicator" style="background:#4facfe"></span>
+            <span id="mode-text">Recall Mode</span>
+        </p>
+        <p style="font-size:10px; color:#666; margin-top:5px;">Click to disperse birds | Press 'H' to toggle menu</p>
+    </div>
+
+    <div id="controls" class="hidden">
+        <div class="control-group">
+            <label class="control-label">Environment (环境)</label>
+            <div class="checkbox-row">
+                <span class="checkbox-name">Show Skybox (天空球)</span>
+                <input type="checkbox" id="chk-skybox" checked>
+            </div>
+            <label class="btn" style="display:block; text-align:center;">
+                Load .EXR File
+                <input type="file" id="file-sky" accept=".exr" style="display:none;">
+            </label>
+        </div>
+
+        <div class="control-group">
+            <label class="control-label">Flock Settings (鸟群)</label>
+            
+            <div class="slider-row">
+                <span class="slider-name">Bird Count (数量)</span>
+                <span class="slider-val" id="val-count">150</span>
+                <input type="range" id="param-count" min="100" max="1000" value="150" step="10">
+            </div>
+            
+            <div class="slider-row">
+                <span class="slider-name">Base Speed (飞行速度)</span>
+                <span class="slider-val" id="val-speed">1.5</span>
+                <input type="range" id="param-speed" min="0.5" max="4.0" value="1.5" step="0.1">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label class="control-label">Interaction (交互)</label>
+            
+            <div class="slider-row">
+                <span class="slider-name">Hover Time (召回等待)</span>
+                <span class="slider-val" id="val-hover">6.0s</span>
+                <input type="range" id="param-hover" min="0.1" max="10.0" value="6.0" step="0.1">
+            </div>
+            
+            <div class="slider-row">
+                <span class="slider-name">Disperse Range (驱散范围)</span>
+                <span class="slider-val" id="val-range">150</span>
+                <input type="range" id="param-range" min="50" max="400" value="150" step="10">
+            </div>
+
+            <div class="slider-row">
+                <span class="slider-name">Startle Force (惊吓强度)</span>
+                <span class="slider-val" id="val-startle">2.0</span>
+                <input type="range" id="param-startle" min="0.5" max="5.0" value="2.0" step="0.1">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label class="control-label">Vortex Mode (涡流)</label>
+             <div class="slider-row">
+                <span class="slider-name">Cohesion (凝聚力)</span>
+                <span class="slider-val" id="val-cohesion">0.02</span>
+                <input type="range" id="param-cohesion" min="0.001" max="0.05" value="0.02" step="0.001">
+            </div>
+            <div class="slider-row">
+                <span class="slider-name">Vertical Spread (厚度)</span>
+                <span class="slider-val" id="val-vheight">50</span>
+                <input type="range" id="param-vheight" min="0" max="200" value="50" step="5">
+            </div>
+        </div>
+        
+        <button class="btn" id="reset-btn">Reset Simulation</button>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
